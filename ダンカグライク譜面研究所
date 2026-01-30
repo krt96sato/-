@@ -1,0 +1,437 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>譜面ビューアー - 修正版V3.1</title>
+    <style>
+        body { background-color: #000; color: white; font-family: sans-serif; margin: 0; padding: 0; overflow: hidden; }
+        .controls { background: #1a1a1a; padding: 10px; border-bottom: 1px solid #444; position: relative; z-index: 10; display: flex; flex-direction: column; gap: 10px; }
+        .file-inputs { display: flex; flex-direction: column; gap: 4px; border: 1px solid #333; padding: 8px; border-radius: 6px; background: #222; }
+        .file-row { display: flex; align-items: center; gap: 10px; font-size: 11px; }
+        .file-row span { min-width: 100px; color: #00ffcc; font-weight: bold; }
+        .file-row input { font-size: 10px; flex: 1; color: #ccc; }
+        .info-panel { background: #2a2a2a; border-radius: 8px; border: 1px solid #444; padding: 10px; display: flex; gap: 12px; align-items: center; }
+        .banner-preview { width: 60px; height: 42px; background: #000; border: 1px solid #555; border-radius: 4px; object-fit: contain; }
+        .song-details { flex: 1; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+        .song-title { font-size: 15px; font-weight: bold; color: #00ffcc; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .song-stats-row { display: flex; gap: 8px; font-size: 10px; color: #ccc; }
+        .stat-item { background: #333; padding: 2px 6px; border-radius: 4px; border: 1px solid #444; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 150px; }
+        .stat-label { color: #00ffcc; margin-right: 4px; font-weight: bold; font-size: 9px; }
+        .detail-open-btn { background: #555; color: white; border: none; padding: 8px 12px; border-radius: 4px; cursor: pointer; font-size: 12px; font-weight: bold; }
+        #detailModal { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.9); z-index: 100; overflow-y: auto; padding: 20px; box-sizing: border-box; }
+        .modal-content { max-width: 500px; margin: 0 auto; background: #222; border: 1px solid #444; border-radius: 12px; padding: 20px; position: relative; }
+        .modal-close-btn { position: absolute; top: 10px; right: 10px; background: #444; border: none; color: white; width: 30px; height: 30px; border-radius: 15px; cursor: pointer; }
+        .modal-banner { width: 100%; height: auto; aspect-ratio: 600/424; background: #000; border: 1px solid #555; border-radius: 6px; margin-bottom: 15px; object-fit: contain; }
+        .modal-info-item { margin-bottom: 12px; border-bottom: 1px solid #333; padding-bottom: 4px; }
+        .modal-info-label { font-size: 10px; color: #00ffcc; font-weight: bold; margin-bottom: 2px; }
+        .modal-info-value { font-size: 14px; color: white; }
+        .description-box { font-size: 12px; color: #ccc; white-space: pre-wrap; line-height: 1.4; background: #111; padding: 10px; border-radius: 4px; margin-top: 10px; }
+        .difficulty-tabs { display: flex; gap: 4px; width: 100%; }
+        .diff-btn { flex: 1; padding: 8px 0; border: none; border-radius: 4px; font-weight: bold; font-size: 10px; cursor: pointer; color: white; opacity: 0.3; }
+        .diff-btn.active { opacity: 1; outline: 2px solid white; }
+        .diff-easy { background: #00ff00; color: black; }
+        .diff-normal { background: #00ffff; color: black; }
+        .diff-hard { background: #ffff00; color: black; }
+        .diff-extra { background: #ff0000; }
+        .diff-lunatic { background: #aa44ff; }
+        #canvasContainer { width: 100vw; height: calc(100vh - 230px); overflow: hidden; position: relative; }
+        canvas { background-color: #000; display: block; touch-action: none; }
+    </style>
+</head>
+<body>
+
+<div class="controls">
+    <div class="file-inputs">
+        <div class="file-row"><span>譜面ファイル</span><input type="file" id="fileInput"></div>
+        <div class="file-row"><span>バナー画像</span><input type="file" id="imageInput"></div>
+    </div>
+    <div class="info-panel">
+        <img id="mainBanner" class="banner-preview" src="" alt="">
+        <div class="song-details">
+            <p class="song-title" id="displayTitle">No Chart Loaded</p>
+            <div class="song-stats-row">
+                <span class="stat-item"><span class="stat-label">LV</span><span id="displayLv">-</span></span>
+                <span class="stat-item"><span class="stat-label">CREDIT</span><span id="displayCredit">-</span></span>
+            </div>
+        </div>
+        <button class="detail-open-btn" onclick="toggleModal(true)">詳細</button>
+    </div>
+    <div class="difficulty-tabs">
+        <button class="diff-btn diff-easy" onclick="setDifficulty('Easy')">EASY</button>
+        <button class="diff-btn diff-normal" onclick="setDifficulty('Normal')">NORMAL</button>
+        <button class="diff-btn diff-hard" onclick="setDifficulty('Hard')">HARD</button>
+        <button class="diff-btn diff-extra" onclick="setDifficulty('Extra')">EXTRA</button>
+        <button class="diff-btn diff-lunatic active" onclick="setDifficulty('Lunatic')">LUNATIC</button>
+    </div>
+</div>
+
+<div id="detailModal">
+    <div class="modal-content">
+        <button class="modal-close-btn" onclick="toggleModal(false)">×</button>
+        <img id="modalBanner" class="modal-banner" src="" alt="">
+        <div class="modal-info-item"><div class="modal-info-label">TITLE / SUBTITLE</div><div class="modal-info-value" id="modalTitle">-</div></div>
+        <div class="modal-info-item"><div class="modal-info-label">DIFFICULTY</div><div class="modal-info-value" id="modalDiffLabel">-</div></div>
+        <div style="display:flex; gap:10px;">
+            <div class="modal-info-item" style="flex:1;"><div class="modal-info-label">BPM</div><div class="modal-info-value" id="modalBpm">-</div></div>
+            <div class="modal-info-item" style="flex:1;"><div class="modal-info-label">NOTES</div><div class="modal-info-value" id="modalNotes">-</div></div>
+        </div>
+        <div class="modal-info-item"><div class="modal-info-label">VERSION</div><div class="modal-info-value" id="modalVersion">-</div></div>
+        <div class="modal-info-item"><div class="modal-info-label">ARTIST</div><div class="modal-info-value" id="modalArtist">-</div></div>
+        <div class="modal-info-item"><div class="modal-info-label">CREDIT</div><div class="modal-info-value" id="modalCreditModal">-</div></div>
+        <div class="modal-info-item"><div class="modal-info-label">ILLUST</div><div class="modal-info-value" id="modalIllust">-</div></div>
+        <div class="modal-info-label">DESCRIPTION</div>
+        <div class="description-box" id="modalDesc">-</div>
+    </div>
+</div>
+
+<div id="canvasContainer"><canvas id="chartCanvas"></canvas></div>
+
+<script>
+const canvas = document.getElementById('chartCanvas');
+const ctx = canvas.getContext('2d');
+const fileInput = document.getElementById('fileInput');
+const imageInput = document.getElementById('imageInput');
+
+let currentDifficulty = 'Lunatic';
+let rawFileData = "";
+let chartData = null;
+let errorMsg = "";
+let changes = { bpms: [], speeds: [], scrolls: [] };
+let songInfo = { title: "", subtitle: "", baseBpm: "", combo: 0, version: 1, artist: "", credit: "", illust: "", desc: "", diffVal: "" };
+
+let offsetX = 120, offsetY = 100, scale = 0.75;
+const LANE_COUNT = 7, BASE_LANE_WIDTH = 30, MEASURES_PER_COLUMN = 4, BASE_COLUMN_GAP = 140, BASE_NOTE_H = 10, BEAT_HEIGHT = 200;
+
+function toggleModal(show) { document.getElementById('detailModal').style.display = show ? 'block' : 'none'; }
+
+function setDifficulty(diff) {
+    currentDifficulty = diff;
+    document.querySelectorAll('.diff-btn').forEach(btn => btn.classList.toggle('active', btn.innerText === diff.toUpperCase()));
+    if (rawFileData) processAndDraw();
+}
+
+imageInput.addEventListener('change', (e) => {
+    const file = e.target.files[0]; if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (ev) => { 
+        document.getElementById('modalBanner').src = ev.target.result;
+        document.getElementById('mainBanner').src = ev.target.result;
+    };
+    reader.readAsDataURL(file);
+});
+
+fileInput.addEventListener('change', (e) => {
+    const file = e.target.files[0]; if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (ev) => { rawFileData = ev.target.result; processAndDraw(); };
+    reader.readAsText(file, "UTF-8");
+});
+
+function processAndDraw() {
+    errorMsg = "";
+    parseDL(rawFileData, currentDifficulty);
+    updateUI();
+    draw();
+}
+
+function updateUI() {
+    document.getElementById('displayTitle').innerText = songInfo.title || "No Title";
+    document.getElementById('displayLv').innerText = songInfo.diffVal || "-";
+    document.getElementById('displayCredit').innerText = songInfo.credit || "-";
+
+    document.getElementById('modalTitle').innerText = `${songInfo.title}\n${songInfo.subtitle}`;
+    document.getElementById('modalBpm').innerText = songInfo.baseBpm || "-";
+    document.getElementById('modalNotes').innerText = songInfo.combo || "0";
+    document.getElementById('modalDiffLabel').innerText = `${currentDifficulty.toUpperCase()} ${songInfo.diffVal}`;
+    document.getElementById('modalArtist').innerText = songInfo.artist || "-";
+    document.getElementById('modalCreditModal').innerText = songInfo.credit || "-";
+    document.getElementById('modalIllust').innerText = songInfo.illust || "-";
+    document.getElementById('modalVersion').innerText = `Version ${songInfo.version}`;
+    document.getElementById('modalDesc').innerText = songInfo.desc || "-";
+}
+
+function extractTagContent(text, tagName) {
+    const regex = new RegExp('#' + tagName + '\\s*:\\s*([\\s\\S]*?);', 'i');
+    const match = text.match(regex);
+    return match ? match[1].trim() : "";
+}
+
+function getDifficultyStatus(diffString) {
+    const diffs = { "Easy": 1, "Normal": 1, "Hard": 1, "Extra": 1, "Lunatic": 1 };
+    const values = { "Easy": "", "Normal": "", "Hard": "", "Extra": "", "Lunatic": "" };
+    if (diffString) {
+        const cleanStr = diffString.replace(/[\[\]]/g, '');
+        const parts = cleanStr.split(',');
+        const names = ["Easy", "Normal", "Hard", "Extra", "Lunatic"];
+        parts.forEach((p, i) => {
+            if (p.includes('=')) {
+                const [k, v] = p.split('=');
+                const key = k.trim().charAt(0).toUpperCase() + k.trim().slice(1).toLowerCase();
+                if (diffs.hasOwnProperty(key)) {
+                    diffs[key] = (v.trim() === "0") ? 0 : 1;
+                    values[key] = v.trim();
+                }
+            } else if (names[i]) {
+                diffs[names[i]] = (p.trim() === "0") ? 0 : 1;
+                values[names[i]] = p.trim();
+            }
+        });
+    }
+    return { status: diffs, values: values };
+}
+
+function parseDL(text, targetDiff) {
+    changes = { bpms: [], speeds: [], scrolls: [] };
+    songInfo.title = extractTagContent(text, "TITLE");
+    songInfo.subtitle = extractTagContent(text, "SUBTITLE");
+    songInfo.baseBpm = extractTagContent(text, "BASEBPM");
+    songInfo.artist = extractTagContent(text, "ARTIST");
+    songInfo.illust = extractTagContent(text, "ILLUST");
+    songInfo.desc = extractTagContent(text, "DESCRIPTION");
+    
+    songInfo.credit = extractTagContent(text, "CREDIT");
+    
+    const verStr = extractTagContent(text, "VERSION");
+    songInfo.version = (verStr !== "") ? parseInt(verStr) : 1;
+
+    const diffResult = getDifficultyStatus(extractTagContent(text, "DIFFICULTIES"));
+    document.querySelectorAll('.diff-btn').forEach(btn => {
+        const name = btn.innerText.charAt(0).toUpperCase() + btn.innerText.slice(1).toLowerCase();
+        btn.style.display = (diffResult.status[name] === 0) ? "none" : "inline-block";
+    });
+
+    const normalizedTarget = targetDiff.charAt(0).toUpperCase() + targetDiff.slice(1).toLowerCase();
+    songInfo.diffVal = diffResult.values[normalizedTarget];
+
+    const gBpmStr = extractTagContent(text, "BPMS");
+    if (gBpmStr) parseChangeLine(":" + gBpmStr, changes.bpms);
+    const gSpdStr = extractTagContent(text, "SPEEDS");
+    if (gSpdStr) parseChangeLine(":" + gSpdStr, changes.speeds);
+    const gSclStr = extractTagContent(text, "SCROLLS");
+    if (gSclStr) parseChangeLine(":" + gSclStr, changes.scrolls);
+
+    const lines = text.split(/\r?\n/).map(l => l.trim());
+    let measures = [], inTarget = false, currentMeasure = [], diffBpms = [], diffSpeeds = [], diffScrolls = [], combo = 0;
+
+    for (let line of lines) {
+        if (line.startsWith('#NOTES:')) { inTarget = false; continue; }
+        if (line.endsWith(':') && line.toLowerCase().includes(targetDiff.toLowerCase())) { inTarget = true; continue; }
+        if (inTarget) {
+            if (line.includes(';')) { inTarget = false; break; }
+            if (line.startsWith('SplitBPMS:')) parseChangeLine(line, diffBpms);
+            else if (line.startsWith('SplitSPEEDS:')) parseChangeLine(line, diffSpeeds);
+            else if (line.startsWith('SplitSCROLLS:')) parseChangeLine(line, diffScrolls);
+            else if (line.startsWith('CREDIT:')) songInfo.credit = line.split(':')[1].trim();
+            
+            let data = line.split('-')[0].split('/')[0].trim();
+            if (data === ",") { measures.push(currentMeasure); currentMeasure = []; }
+            else if (data.length === 7) { 
+                currentMeasure.push(data);
+                for(let char of data) if(char !== '0') combo++;
+            }
+        }
+    }
+    if(currentMeasure.length > 0) measures.push(currentMeasure);
+    chartData = (measures.length > 0) ? measures : null;
+    songInfo.combo = combo;
+    if (!chartData) errorMsg = `NO CHART DATA FOR ${targetDiff.toUpperCase()}`;
+    if (diffBpms.length > 0) changes.bpms = diffBpms;
+    if (diffSpeeds.length > 0) changes.speeds = diffSpeeds;
+    if (diffScrolls.length > 0) changes.scrolls = diffScrolls;
+}
+
+function parseChangeLine(line, targetArray) {
+    const content = line.substring(line.indexOf(':') + 1).replace(/[\[\];]/g, '');
+    content.split(/[\n,]/).forEach(p => {
+        const clean = p.trim();
+        if (clean.includes('=')) {
+            const [beat, val] = clean.split('=');
+            targetArray.push({ beat: parseFloat(beat), value: val });
+        }
+    });
+}
+
+function drawDiamond(ctx, x, y, w, h) {
+    ctx.beginPath(); ctx.moveTo(x + w / 2, y - h / 2); ctx.lineTo(x + w, y); ctx.lineTo(x + w / 2, y + h / 2); ctx.lineTo(x, y); ctx.closePath(); ctx.fill();
+}
+
+function draw() {
+    canvas.width = window.innerWidth; canvas.height = window.innerHeight - 230;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    if (errorMsg || !chartData) {
+        ctx.fillStyle = "#888"; ctx.font = "bold 18px Arial"; ctx.textAlign = "center";
+        ctx.fillText(errorMsg || `NO CHART DATA`, canvas.width / 2, canvas.height / 2);
+        return;
+    }
+
+    // padding32の定義と使用を削除しました
+    const laneW = BASE_LANE_WIDTH * scale, colW = (laneW * LANE_COUNT) + (BASE_COLUMN_GAP * scale);
+    const mH = BEAT_HEIGHT * 4 * scale, colBaseY = mH * MEASURES_PER_COLUMN, noteH = BASE_NOTE_H * scale;
+    const totalCols = Math.ceil(chartData.length / MEASURES_PER_COLUMN);
+
+    ctx.save(); ctx.translate(offsetX, offsetY);
+    let longNotePaths = [], activePaths = {};
+
+    chartData.forEach((measure, mIdx) => {
+        const rowCount = measure.length;
+        measure.forEach((line, lIdx) => {
+            const beat = (mIdx * 4) + (lIdx * 4 / rowCount);
+            for (let i = 0; i < 7; i++) {
+                const char = line[i]; if ("012".includes(char)) continue;
+                let group = "", type = "", isFuzzy = false;
+                if (songInfo.version === 2) {
+                    if ("ABCDEFGHIJ".includes(char)) { group = char; type = 'start'; }
+                    else if ("abcdefghij".includes(char)) { group = char.toUpperCase(); type = 'end'; }
+                    else if ("QRSTUVWXYZ".includes(char)) { group = char; type = 'start'; isFuzzy = true; }
+                    else if ("qrstuvwxyz".includes(char)) { group = char.toUpperCase(); type = 'end'; isFuzzy = true; }
+                } else {
+                    const m = {'A':['V1A','start',0],'B':['V1A','mid',0],'C':['V1A','end',0],'a':['V1a','start',0],'b':['V1a','mid',0],'c':['V1a','end',0],
+                               'X':['V1X','start',1],'Y':['V1X','mid',1],'Z':['V1X','end',1],'x':['V1x','start',1],'y':['V1x','mid',1],'z':['V1x','end',1]};
+                    if(m[char]) [group, type, isFuzzy] = m[char];
+                }
+                if (group) {
+                    if (type === 'start') {
+                        if (songInfo.version === 2 && activePaths[group]) activePaths[group].points.push({ beat, lane: i });
+                        else { activePaths[group] = { color: isFuzzy ? "#00ff00" : "#00ffff", points: [{ beat, lane: i }] }; longNotePaths.push(activePaths[group]); }
+                    } else if (type === 'mid' && activePaths[group]) activePaths[group].points.push({ beat, lane: i });
+                    else if (type === 'end' && activePaths[group]) { activePaths[group].points.push({ beat, lane: i }); activePaths[group] = null; }
+                }
+            }
+        });
+    });
+
+    for (let cIdx = 0; cIdx < totalCols; cIdx++) {
+        const startX = cIdx * colW, colStartBeat = cIdx * 16, colEndBeat = (cIdx + 1) * 16;
+        for (let m = 0; m < MEASURES_PER_COLUMN; m++) {
+            const mIdx = cIdx * 4 + m; if (mIdx >= chartData.length) break;
+            const mBottomY = colBaseY - (m * mH);
+            for (let b = 0; b < 4; b++) {
+                const beatY = mBottomY - (b * (mH / 4));
+                ctx.strokeStyle = b === 0 ? "#fff" : "rgba(120, 120, 120, 0.7)";
+                ctx.lineWidth = 1;
+                ctx.beginPath(); ctx.moveTo(startX, beatY); ctx.lineTo(startX + (laneW * 7), beatY); ctx.stroke();
+                if (b === 0) { ctx.fillStyle = "#fff"; ctx.font = `${12 * scale}px Arial`; ctx.textAlign = "right"; ctx.fillText(mIdx + 1, startX - 12 * scale, beatY + 14 * scale); }
+            }
+            
+            ctx.strokeStyle = "#fff";
+            for (let i = 0; i <= 7; i++) {
+                const lx = startX + (i * laneW);
+                // padding32によるオフセットを削除し、隙間を詰めました
+                const sY = mBottomY;
+                let eY = mBottomY - mH;
+                
+                ctx.beginPath(); ctx.moveTo(lx, sY); ctx.lineTo(lx, eY); ctx.stroke();
+            }
+
+            if (m === MEASURES_PER_COLUMN - 1) {
+                const nextMIdx = (cIdx + 1) * 4;
+                if (nextMIdx < chartData.length) {
+                    // padding32によるオフセットを削除
+                    const ghostY = mBottomY - mH;
+                    ctx.strokeStyle = "rgba(255, 255, 255, 0.3)";
+                    ctx.beginPath(); ctx.moveTo(startX, ghostY); ctx.lineTo(startX + (laneW * 7), ghostY); ctx.stroke();
+                    ctx.fillStyle = "rgba(255, 255, 255, 0.5)";
+                    ctx.font = `${12 * scale}px Arial`; ctx.textAlign = "right";
+                    ctx.fillText(nextMIdx + 1, startX - 12 * scale, ghostY + 14 * scale);
+                }
+            }
+        }
+        longNotePaths.forEach(path => {
+            for (let i = 0; i < path.points.length - 1; i++) {
+                const p1 = path.points[i], p2 = path.points[i+1];
+                if (p1.beat < colEndBeat && p2.beat > colStartBeat) {
+                    const ds = Math.max(p1.beat, colStartBeat), de = Math.min(p2.beat, colEndBeat);
+                    const getP = (b) => {
+                        const r = (b - colStartBeat) / 16, prog = (b - p1.beat) / (p2.beat - p1.beat);
+                        return { x: startX + (p1.lane + (p2.lane - p1.lane) * prog + 0.5) * laneW, y: colBaseY - (r * colBaseY) };
+                    };
+                    const pos1 = getP(ds), pos2 = getP(de);
+                    ctx.save(); ctx.strokeStyle = path.color; ctx.lineWidth = laneW * 0.4; ctx.globalAlpha = 0.75;
+                    ctx.beginPath(); ctx.moveTo(pos1.x, pos1.y); ctx.lineTo(pos2.x, pos2.y); ctx.stroke(); ctx.restore();
+                }
+            }
+        });
+        for (let m = 0; m < MEASURES_PER_COLUMN; m++) {
+            const mIdx = cIdx * 4 + m; if (mIdx >= chartData.length) break;
+            const mBottomY = colBaseY - (m * mH), measure = chartData[mIdx];
+            measure.forEach((line, lIdx) => {
+                const y = mBottomY - (lIdx * 4 / measure.length * (mH / 4));
+                for (let i = 0; i < 7; i++) {
+                    const char = line[i]; if (char === '0') continue;
+                    const x = startX + i * laneW; let color = "", shape = "rect";
+                    if (char === '1') color = "#ffff00";
+                    else if (char === '2' || (songInfo.version === 1 && "FMfm".includes(char)) || "QRSTUVWXYZqrstuvwxyz".includes(char) || (songInfo.version===1 && "XYZxyz".includes(char))) { color = "#00ff00"; shape = "diamond"; }
+                    else color = "#00ffff";
+                    if (color) { ctx.fillStyle = color; if(shape==="rect") ctx.fillRect(x + 1, y - noteH/2, laneW - 2, noteH); else drawDiamond(ctx, x + 1, y, laneW - 2, noteH + 4 * scale); }
+                }
+            });
+
+            if (m === MEASURES_PER_COLUMN - 1) {
+                const nextMIdx = (cIdx + 1) * 4;
+                if (nextMIdx < chartData.length) {
+                    const nextMeasure = chartData[nextMIdx];
+                    const ghostLine = nextMeasure[0];
+                    // padding32によるオフセットを削除
+                    const y = mBottomY - mH;
+                    for (let i = 0; i < 7; i++) {
+                        const char = ghostLine[i]; if (char === '0') continue;
+                        const x = startX + i * laneW; 
+                        let color = "", shape = "rect";
+                        if (char === '1') color = "#ffff00";
+                        else if (char === '2' || (songInfo.version === 1 && "FMfm".includes(char)) || "QRSTUVWXYZqrstuvwxyz".includes(char) || (songInfo.version===1 && "XYZxyz".includes(char))) { color = "#00ff00"; shape = "diamond"; }
+                        else color = "#00ffff";
+                        
+                        if (color) {
+                            ctx.save(); ctx.globalAlpha = 0.5; ctx.fillStyle = color;
+                            if(shape==="rect") ctx.fillRect(x + 1, y - noteH/2, laneW - 2, noteH); else drawDiamond(ctx, x + 1, y, laneW - 2, noteH + 4 * scale);
+                            ctx.restore();
+                        }
+                    }
+                }
+            }
+
+            for (let b = 0; b < 4; b++) {
+                const curB = (mIdx * 4) + b, beatY = mBottomY - (b * (mH / 4));
+                const dL = (tB, col, lab, isR, isU) => {
+                    if (tB >= curB && tB < curB + 1) {
+                        const lY = beatY - (tB - curB) * (mH / 4);
+                        ctx.save(); ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.globalAlpha = 0.6;
+                        const ext = 55 * scale, lOff = 18 * scale; ctx.beginPath();
+                        if (!isR) { ctx.moveTo(startX - ext, lY); ctx.lineTo(startX + laneW * 7, lY); }
+                        else { ctx.moveTo(startX, lY); ctx.lineTo(startX + laneW * 7 + ext, lY); }
+                        ctx.stroke(); ctx.restore(); ctx.fillStyle = col; ctx.font = `bold ${11 * scale}px Arial`; ctx.textAlign = isR ? "left" : "right";
+                        ctx.fillText(lab, isR ? startX + laneW * 7 + lOff : startX - lOff, isU ? lY - 4 : lY + 12 * scale);
+                    }
+                };
+                changes.bpms.forEach(cb => dL(cb.beat, "#00ccff", cb.value, false, true));
+                changes.speeds.forEach(s => dL(s.beat, "#ff4444", "x" + s.value.split('=')[0], true, false));
+                changes.scrolls.forEach(s => dL(s.beat, "#44ff44", "x" + s.value, true, true));
+            }
+        }
+    }
+    ctx.restore();
+}
+
+let evCache = []; let prevDiff = -1;
+const container = document.getElementById('canvasContainer');
+container.onpointerdown = (e) => { evCache.push(e); };
+container.onpointermove = (e) => {
+    const index = evCache.findIndex((ev) => ev.pointerId === e.pointerId); if (index > -1) evCache[index] = e;
+    if (evCache.length === 2) {
+        const curDiff = Math.hypot(evCache[0].clientX - evCache[1].clientX, evCache[0].clientY - evCache[1].clientY);
+        if (prevDiff > 0) {
+            const zoom = curDiff / prevDiff, ns = Math.min(Math.max(scale * zoom, 0.05), 5.0);
+            offsetX = canvas.width/2 - (canvas.width/2 - offsetX) * (ns / scale); offsetY = canvas.height/2 - (canvas.height/2 - offsetY) * (ns / scale); scale = ns;
+        }
+        prevDiff = curDiff;
+    } else if (evCache.length === 1) { offsetX += e.movementX; offsetY += e.movementY; }
+    draw();
+};
+container.onpointerup = container.onpointerout = (e) => { evCache = evCache.filter(ev => ev.pointerId !== e.pointerId); if (evCache.length < 2) prevDiff = -1; };
+container.addEventListener('wheel', (e) => { e.preventDefault(); const z = e.deltaY > 0 ? 0.9 : 1.1, ns = Math.min(Math.max(scale * z, 0.05), 5.0);
+    offsetX = canvas.width/2 - (canvas.width/2 - offsetX) * (ns/scale); offsetY = canvas.height/2 - (canvas.height/2 - offsetY) * (ns/scale); scale = ns; draw(); }, { passive: false });
+window.onresize = draw;
+</script>
+</body>
+</html>
